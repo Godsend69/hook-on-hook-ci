@@ -28,7 +28,7 @@ jobs:
       - name: Install the parts
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller zxing-cpp pypdfium2==5.6.0 pillow segno cryptography ctranslate2==4.7.1 "tokenizers>=0.13,<1" "huggingface-hub>=0.21" tqdm sounddevice==0.5.6 numpy==2.2.6
+          pip install pyinstaller zxing-cpp pypdfium2==5.15.2 pillow segno cryptography ctranslate2==4.7.1 "tokenizers>=0.13,<1" "huggingface-hub>=0.21" tqdm sounddevice==0.5.6 numpy==2.2.6
           pip install --no-deps faster-whisper==1.2.1
           if [ "$RUNNER_OS" = macOS ]; then
             pip download numpy==2.2.6 --only-binary=:all: --platform macosx_11_0_arm64 --python-version 3.12 --no-deps -d npwheel
@@ -56,10 +56,9 @@ jobs:
           grep -q "^EDITION = 'TRIAL'" hook_on_hook_trial.py
           pyinstaller $OPTS --distpath dist/trial hook_on_hook_trial.py
           ls -l dist/full dist/trial
-      - name: Every Mac part runs on macOS 11 (Apple Silicon from the first M1)
+      - name: Every Mac part runs on macOS 13 Ventura (which every Apple Silicon Mac can install)
         if: runner.os == 'macOS'
         run: |
-          # the files inside the built program: PyInstaller keeps them in build/hook_on_hook/ before packing, plus Python and the loader
           LOADER=$(python -c "import PyInstaller,os;print(os.path.join(os.path.dirname(PyInstaller.__file__),'bootloader'))")
           BASE=$(python -c "import sys;print(sys.base_prefix)")
           SP=$(python -c "import sysconfig;print(sysconfig.get_paths()['platlib'])")
@@ -67,8 +66,9 @@ jobs:
           find "$SP" "$BASE" "$LOADER" -type f \( -name '*.so' -o -name '*.dylib' -o -name 'run*' -o -name 'Python' -o -name 'python3*' \) -print0 |
             while IFS= read -r -d '' f; do v=$(otool -l "$f" 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}'); [ -n "$v" ] && echo "$v $f" >> minos.txt; done
           cut -d' ' -f1 minos.txt | sort -V | uniq -c
-          if awk '{split($1,a,"."); if (a[1]+0 > 11) {print "NEEDS NEWER macOS:", $0; bad=1}} END{exit !bad}' minos.txt; then exit 1; fi
-          echo "every part runs on macOS 11 or newer"
+          awk '{split($1,a,"."); if (a[1]+0 > 12) print "needs macOS", $0}' minos.txt
+          if awk '{split($1,a,"."); if (a[1]+0 > 13) {print "NEEDS NEWER THAN macOS 13:", $0; bad=1}} END{exit !bad}' minos.txt; then exit 1; fi
+          echo "every part runs on macOS 13 or newer"
       - name: Test the full program
         run: |
           python tests/run_tests.py dist/full/hook_on_hook
