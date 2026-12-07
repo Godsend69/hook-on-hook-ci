@@ -1,0 +1,99 @@
+# Builds and tests HOOK on HOOK on Linux, Windows and macOS. The program's code stays in a private repository and is
+# fetched with a read-only key; the finished packages are locked with a key only the owner has before they are uploaded.
+# (c) 2026 Spiridon Tsakonas (Cyrus Nash) - Light in the Dark Solutions - All Rights Reserved
+name: build
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Godsend69/hook-on-hook-build
+          ref: v1.1.0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the parts
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller zxing-cpp pypdfium2 pillow segno cryptography ctranslate2==4.7.1 "tokenizers>=0.13,<1" "huggingface-hub>=0.21" tqdm sounddevice==0.5.6 numpy==2.2.6
+          pip install --no-deps faster-whisper==1.2.1
+          if [ "$RUNNER_OS" = macOS ]; then
+            pip download numpy==2.2.6 --only-binary=:all: --platform macosx_11_0_arm64 --python-version 3.12 --no-deps -d npwheel
+            pip install --force-reinstall --no-deps npwheel/numpy-*.whl
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -y -qq libportaudio2 espeak-ng; fi
+          python -c "import importlib.util as u; assert u.find_spec('av') is None and u.find_spec('onnxruntime') is None; print('no av, no onnxruntime')"
+          pip list
+      - name: Speech model (one fixed revision, every file checked by SHA-256)
+        run: python tools/fetch_voice_model.py
+      - name: Test from source
+        run: |
+          python tests/run_tests.py python hook_on_hook.py
+          python tests/test_hook.py
+          python tests/test_review_logic.py
+          python tests/test_voice_check.py
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a python tests/test_review_ui.py; else python tests/test_review_ui.py; fi
+      - name: Lowest macOS the parts need
+        if: runner.os == 'macOS'
+        run: |
+          SP=$(python -c "import sysconfig;print(sysconfig.get_paths()['platlib'])")
+          find "$SP" \( -name '*.so' -o -name '*.dylib' \) -print0 | xargs -0 -n1 otool -l 2>/dev/null | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; f=0}' | sort -V | uniq -c
+      - name: Build the full and the trial program
+        run: |
+          SEP=':'; [ "$RUNNER_OS" = Windows ] && SEP=';'
+          EXTRA=''; [ "$RUNNER_OS" != Linux ] && EXTRA='--collect-all _sounddevice_data'
+          OPTS="--onefile --noconfirm --name hook_on_hook --add-data voice_model${SEP}voice_model --collect-all ctranslate2 --collect-all faster_whisper --collect-all tokenizers --hidden-import hook_review --hidden-import hook_voice --hidden-import sounddevice --exclude-module av --exclude-module onnxruntime $EXTRA"
+          pyinstaller $OPTS --distpath dist/full hook_on_hook.py
+          sed "s/^EDITION = 'FULL'/EDITION = 'TRIAL'/" hook_on_hook.py > hook_on_hook_trial.py
+          grep -q "^EDITION = 'TRIAL'" hook_on_hook_trial.py
+          pyinstaller $OPTS --distpath dist/trial hook_on_hook_trial.py
+          ls -l dist/full dist/trial
+      - name: Test the full program
+        run: |
+          python tests/run_tests.py dist/full/hook_on_hook
+          dist/full/hook_on_hook version
+          dist/full/hook_on_hook voice-check tests/voice_en_trash.wav
+          dist/full/hook_on_hook voice-check tests/voice_el_next.wav
+      - name: The review window is inside the program
+        if: runner.os == 'Linux'
+        run: |
+          out=$(env -u DISPLAY dist/full/hook_on_hook review 2>&1 || true); echo "$out"
+          echo "$out" | grep -q "The review window needs a screen"
+      - name: Test the trial program
+        run: |
+          dist/trial/hook_on_hook version | grep -q "3-day trial"
+          python tests/check_trial_program.py dist/trial/hook_on_hook
+      - name: Licences of the open-source parts
+        run: python tools/notices.py
+      - name: Pack
+        run: |
+          python package.py "$RUNNER_OS"
+          ls -l packages
+      - name: Lock the packages (only the owner has the key)
+        env:
+          PKG_KEY: ${{ secrets.PKG_KEY }}
+        run: |
+          python -c "import hashlib,glob,os;[print(hashlib.sha256(open(f,'rb').read()).hexdigest(), os.path.getsize(f), os.path.basename(f)) for f in sorted(glob.glob('packages/HOOK_on_HOOK_*'))]" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          for f in packages/HOOK_on_HOOK_*; do python tools/lock.py lock "$f" && rm "$f"; done
+          mv SHA256SUMS.txt packages/
+          ls -l packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HOOK_on_HOOK_${{ runner.os }}
+          path: packages/
+          retention-days: 3
+          compression-level: 0
