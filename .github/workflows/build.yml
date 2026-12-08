@@ -48,6 +48,7 @@ jobs:
           python tests/test_archive.py
           python tests/test_review_lock.py
           python tests/test_voice_check.py
+          python tests/test_voice_rule.py
           X=''; [ "$RUNNER_OS" = Linux ] && X='xvfb-run -a -s "-screen 0 1920x1080x24"'
           eval "$X python tests/test_review_ui.py"
           eval "$X python tests/test_review_mac.py"
@@ -86,12 +87,14 @@ jobs:
           awk '{split($1,a,"."); if (a[1]+0 > 12) print "needs macOS", $0}' minos.txt
           if awk '{split($1,a,"."); if (a[1]+0 > 13) {print "NEEDS NEWER THAN macOS 13:", $0; bad=1}} END{exit !bad}' minos.txt; then exit 1; fi
           echo "every part runs on macOS 13 or newer"
-      - name: Test the full program
+      - name: Test the full program (a helper copy of the program must never run HOOK's own code)
         run: |
           python tests/run_tests.py dist/full/hook_on_hook
           dist/full/hook_on_hook version
-          dist/full/hook_on_hook voice-check tests/voice_en_trash.wav
-          dist/full/hook_on_hook voice-check tests/voice_el_next.wav
+          for w in tests/voice_en_trash.wav tests/voice_el_next.wav; do
+            out=$(dist/full/hook_on_hook voice-check "$w" 2>&1); echo "$out"
+            if echo "$out" | grep -q "Usage:"; then echo "FAILED: a helper copy of the program ran HOOK's own code (its help text was printed)"; exit 1; fi
+          done
       - name: The packaged review window on this system's desktop (opens, is seen as open, a hard kill leaves no false lock)
         run: |
           EXE=dist/full/hook_on_hook; [ "$RUNNER_OS" = Windows ] && EXE=dist/full/hook_on_hook.exe
