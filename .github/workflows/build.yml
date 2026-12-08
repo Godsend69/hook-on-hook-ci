@@ -43,10 +43,14 @@ jobs:
         run: |
           python tests/run_tests.py python hook_on_hook.py
           python tests/test_hook.py
+          python tests/test_confirmed_senders.py
           python tests/test_review_logic.py
+          python tests/test_archive.py
           python tests/test_review_lock.py
           python tests/test_voice_check.py
-          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" python tests/test_review_ui.py; else python tests/test_review_ui.py; fi
+          X=''; [ "$RUNNER_OS" = Linux ] && X='xvfb-run -a -s "-screen 0 1920x1080x24"'
+          eval "$X python tests/test_review_ui.py"
+          eval "$X python tests/test_review_mac.py"
       - name: Build the full and the trial program
         run: |
           SEP=':'; [ "$RUNNER_OS" = Windows ] && SEP=';'
