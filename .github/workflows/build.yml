@@ -49,14 +49,16 @@ jobs:
           python tests/test_review_lock.py
           python tests/test_voice_check.py
           python tests/test_voice_rule.py
+          python tests/test_home.py
           X=''; [ "$RUNNER_OS" = Linux ] && X='xvfb-run -a -s "-screen 0 1920x1080x24"'
           eval "$X python tests/test_review_ui.py"
           eval "$X python tests/test_review_mac.py"
+          eval "$X python tests/test_home_ui.py"
       - name: Build the full and the trial program
         run: |
           SEP=':'; [ "$RUNNER_OS" = Windows ] && SEP=';'
           EXTRA=''; [ "$RUNNER_OS" != Linux ] && EXTRA='--collect-all _sounddevice_data'
-          OPTS="--onefile --noconfirm --name hook_on_hook --additional-hooks-dir pyi_hooks --add-data voice_model${SEP}voice_model --collect-all ctranslate2 --collect-all faster_whisper --collect-all tokenizers --hidden-import hook_review --hidden-import hook_voice --hidden-import sounddevice --exclude-module av --exclude-module onnxruntime $EXTRA"
+          OPTS="--onefile --noconfirm --name hook_on_hook --additional-hooks-dir pyi_hooks --add-data voice_model${SEP}voice_model --collect-all ctranslate2 --collect-all faster_whisper --collect-all tokenizers --hidden-import hook_review --hidden-import hook_voice --hidden-import hook_home --hidden-import sounddevice --exclude-module av --exclude-module onnxruntime $EXTRA"
           pyinstaller $OPTS --distpath dist/full hook_on_hook.py
           sed "s/^EDITION = 'FULL'/EDITION = 'TRIAL'/" hook_on_hook.py > hook_on_hook_trial.py
           grep -q "^EDITION = 'TRIAL'" hook_on_hook_trial.py
@@ -91,6 +93,7 @@ jobs:
         run: |
           python tests/run_tests.py dist/full/hook_on_hook
           dist/full/hook_on_hook version
+          dist/full/hook_on_hook help | grep -q "open HOOK's window"
           for w in tests/voice_en_trash.wav tests/voice_el_next.wav; do
             out=$(dist/full/hook_on_hook voice-check "$w" 2>&1); echo "$out"
             if echo "$out" | grep -q "Usage:"; then echo "FAILED: a helper copy of the program ran HOOK's own code (its help text was printed)"; exit 1; fi
@@ -99,6 +102,10 @@ jobs:
         run: |
           EXE=dist/full/hook_on_hook; [ "$RUNNER_OS" = Windows ] && EXE=dist/full/hook_on_hook.exe
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" python tests/check_window_program.py "$EXE" "shots/window_$RUNNER_OS.png"; else python tests/check_window_program.py "$EXE" "shots/window_$RUNNER_OS.png"; fi
+      - name: HOOK's own window in the packaged program (started as a double-click starts it) and its guard
+        run: |
+          EXE=dist/full/hook_on_hook; [ "$RUNNER_OS" = Windows ] && EXE=dist/full/hook_on_hook.exe
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" python tests/check_home_program.py "$EXE" "shots/home_$RUNNER_OS.png"; else python tests/check_home_program.py "$EXE" "shots/home_$RUNNER_OS.png"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
