@@ -88,6 +88,17 @@ jobs:
           dist/full/hook_on_hook version
           dist/full/hook_on_hook voice-check tests/voice_en_trash.wav
           dist/full/hook_on_hook voice-check tests/voice_el_next.wav
+      - name: The packaged review window on this system's desktop (opens, is seen as open, a hard kill leaves no false lock)
+        run: |
+          EXE=dist/full/hook_on_hook; [ "$RUNNER_OS" = Windows ] && EXE=dist/full/hook_on_hook.exe
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1920x1080x24" python tests/check_window_program.py "$EXE" "shots/window_$RUNNER_OS.png"; else python tests/check_window_program.py "$EXE" "shots/window_$RUNNER_OS.png"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: HOOK_window_${{ runner.os }}
+          path: shots/
+          retention-days: 3
+          if-no-files-found: warn
       - name: The review window is inside the program
         if: runner.os == 'Linux'
         run: |
